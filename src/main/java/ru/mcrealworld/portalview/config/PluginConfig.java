@@ -28,6 +28,7 @@ public class PluginConfig {
     private boolean restoreChests;
     private NamespacedKey lootTableKey;
     private int autoTouchIntervalHours;
+    private boolean bidirectional;
 
     public PluginConfig(PortalViewPlugin plugin) {
         this.plugin = plugin;
@@ -53,6 +54,8 @@ public class PluginConfig {
         String wallMatName = cfg.getString("view.back-wall-material", "NETHERRACK");
         Material mat = Material.matchMaterial(wallMatName);
         this.backWallMaterial = (mat != null && mat.isBlock()) ? mat : Material.AIR;
+
+        this.bidirectional = cfg.getBoolean("view.bidirectional", true);
 
         this.showPlayersThroughPortal = cfg.getBoolean("view.show-players-through-portal", true);
         this.updateIntervalTicks = Math.max(1L, cfg.getLong("view.update-interval-ticks", 2L));
@@ -87,4 +90,5 @@ public class PluginConfig {
     public boolean isRestoreChests() { return restoreChests; }
     public NamespacedKey getLootTableKey() { return lootTableKey; }
     public int getAutoTouchIntervalHours() { return autoTouchIntervalHours; }
+    public boolean isBidirectional() { return bidirectional; }
 }

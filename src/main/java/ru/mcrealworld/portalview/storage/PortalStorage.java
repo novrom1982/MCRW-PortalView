@@ -21,8 +21,8 @@ public class PortalStorage {
     private final PortalViewPlugin plugin;
     private final File file;
     private final Map<String, PortalPair> portals = new LinkedHashMap<>();
-    // Индекс по ключу чанка в Верхнем мире для мгновенного поиска O(1)
-    private final Map<Long, List<PortalPair>> chunkIndex = new ConcurrentHashMap<>();
+    private final Map<Long, List<PortalPair>> overworldChunkIndex = new ConcurrentHashMap<>();
+    private final Map<Long, List<PortalPair>> netherChunkIndex = new ConcurrentHashMap<>();
 
     public PortalStorage(PortalViewPlugin plugin) {
         this.plugin = plugin;
@@ -31,7 +31,8 @@ public class PortalStorage {
 
     public void load() {
         portals.clear();
-        chunkIndex.clear();
+        overworldChunkIndex.clear();
+        netherChunkIndex.clear();
         if (!file.exists()) return;
 
         YamlConfiguration cfg = YamlConfiguration.loadConfiguration(file);
@@ -47,8 +48,7 @@ public class PortalStorage {
             if (ow == null || nether == null) continue;
 
             ChestData chest = readChest(sec.getConfigurationSection("chest"));
-            PortalPair pair = new PortalPair(id, ow, nether, chest);
-            registerPair(pair);
+            registerPair(new PortalPair(id, ow, nether, chest));
         }
     }
 
@@ -79,7 +79,8 @@ public class PortalStorage {
 
     public void replaceAll(Collection<PortalPair> newPairs) {
         portals.clear();
-        chunkIndex.clear();
+        overworldChunkIndex.clear();
+        netherChunkIndex.clear();
         for (PortalPair pair : newPairs) {
             registerPair(pair);
         }
@@ -88,16 +89,22 @@ public class PortalStorage {
 
     private void registerPair(PortalPair pair) {
         portals.put(pair.getId(), pair);
+
         PortalFrame ow = pair.getOverworldFrame();
-        long key = getChunkKey(ow.getChunkX(), ow.getChunkZ());
-        chunkIndex.computeIfAbsent(key, k -> new ArrayList<>()).add(pair);
+        long owKey = getChunkKey(ow.getChunkX(), ow.getChunkZ());
+        overworldChunkIndex.computeIfAbsent(owKey, k -> new ArrayList<>()).add(pair);
+
+        PortalFrame nf = pair.getNetherFrame();
+        long nfKey = getChunkKey(nf.getChunkX(), nf.getChunkZ());
+        netherChunkIndex.computeIfAbsent(nfKey, k -> new ArrayList<>()).add(pair);
     }
 
-    public List<PortalPair> getNearbyPortals(int chunkX, int chunkZ, int chunkRadius) {
+    public List<PortalPair> getNearbyPortals(boolean isNetherWorld, int chunkX, int chunkZ, int chunkRadius) {
+        Map<Long, List<PortalPair>> index = isNetherWorld ? netherChunkIndex : overworldChunkIndex;
         List<PortalPair> result = new ArrayList<>();
         for (int dx = -chunkRadius; dx <= chunkRadius; dx++) {
             for (int dz = -chunkRadius; dz <= chunkRadius; dz++) {
-                List<PortalPair> list = chunkIndex.get(getChunkKey(chunkX + dx, chunkZ + dz));
+                List<PortalPair> list = index.get(getChunkKey(chunkX + dx, chunkZ + dz));
                 if (list != null) {
                     result.addAll(list);
                 }

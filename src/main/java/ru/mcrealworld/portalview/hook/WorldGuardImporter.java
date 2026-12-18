@@ -113,7 +113,7 @@ public class WorldGuardImporter {
                         missingFrame.add(id);
                     } else {
                         PortalPair pair = new PortalPair(id, owScan.frame, netherScan.frame, owScan.chest);
-                        plugin.getRenderer().captureNetherSnapshot(pair);
+                        plugin.getRenderer().captureSnapshots(pair);
                         importedPairs.add(pair);
                         if (owScan.chest != null) {
                             chestCount[0]++;

@@ -178,7 +178,7 @@ public class PortalTouchTask {
                     netherChunk.setInhabitedTime(Math.max(netherChunk.getInhabitedTime(), 200L));
 
                     // Обновляем кэш блоков Незера для проекции
-                    plugin.getRenderer().captureNetherSnapshot(pair);
+                    plugin.getRenderer().captureSnapshots(pair);
                     cachedCount.incrementAndGet();
 
                     // Проверяем и восстанавливаем сундук разрушенного портала

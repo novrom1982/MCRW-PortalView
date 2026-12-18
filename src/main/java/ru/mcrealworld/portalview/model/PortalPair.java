@@ -14,10 +14,13 @@ public class PortalPair {
     private final PortalFrame netherFrame;
     private ChestData chestData;
 
-    // Кэш блоков Незера в локальных координатах относительно центра рамки:
-    // x = смещение вдоль ширины рамки, y = смещение по высоте, z = глубина (1..depth)
-    private final Map<BlockVector, BlockData> positiveSideCache = new ConcurrentHashMap<>();
-    private final Map<BlockVector, BlockData> negativeSideCache = new ConcurrentHashMap<>();
+    // Кэш блоков Незера (для отображения в Обычном мире)
+    private final Map<BlockVector, BlockData> netherPosCache = new ConcurrentHashMap<>();
+    private final Map<BlockVector, BlockData> netherNegCache = new ConcurrentHashMap<>();
+
+    // Кэш блоков Обычного мира (для отображения в Незере)
+    private final Map<BlockVector, BlockData> owPosCache = new ConcurrentHashMap<>();
+    private final Map<BlockVector, BlockData> owNegCache = new ConcurrentHashMap<>();
 
     public PortalPair(String id, PortalFrame overworldFrame, PortalFrame netherFrame, ChestData chestData) {
         this.id = id;
@@ -32,22 +35,31 @@ public class PortalPair {
     public ChestData getChestData() { return chestData; }
     public void setChestData(ChestData chestData) { this.chestData = chestData; }
 
-    public Map<BlockVector, BlockData> getPositiveSideCache() {
-        return Collections.unmodifiableMap(positiveSideCache);
+    public Map<BlockVector, BlockData> getCache(boolean targetIsNether, int sign) {
+        if (targetIsNether) {
+            return Collections.unmodifiableMap(sign > 0 ? netherPosCache : netherNegCache);
+        } else {
+            return Collections.unmodifiableMap(sign > 0 ? owPosCache : owNegCache);
+        }
     }
 
-    public Map<BlockVector, BlockData> getNegativeSideCache() {
-        return Collections.unmodifiableMap(negativeSideCache);
+    public void updateNetherCache(Map<BlockVector, BlockData> posCache, Map<BlockVector, BlockData> negCache) {
+        netherPosCache.clear();
+        netherPosCache.putAll(posCache);
+        netherNegCache.clear();
+        netherNegCache.putAll(negCache);
     }
 
-    public void updateCache(Map<BlockVector, BlockData> posCache, Map<BlockVector, BlockData> negCache) {
-        positiveSideCache.clear();
-        positiveSideCache.putAll(posCache);
-        negativeSideCache.clear();
-        negativeSideCache.putAll(negCache);
+    public void updateOverworldCache(Map<BlockVector, BlockData> posCache, Map<BlockVector, BlockData> negCache) {
+        owPosCache.clear();
+        owPosCache.putAll(posCache);
+        owNegCache.clear();
+        owNegCache.putAll(negCache);
     }
 
-    public boolean hasCache() {
-        return !positiveSideCache.isEmpty() || !negativeSideCache.isEmpty();
+    public boolean hasCache(boolean targetIsNether) {
+        return targetIsNether
+                ? (!netherPosCache.isEmpty() || !netherNegCache.isEmpty())
+                : (!owPosCache.isEmpty() || !owNegCache.isEmpty());
     }
 }

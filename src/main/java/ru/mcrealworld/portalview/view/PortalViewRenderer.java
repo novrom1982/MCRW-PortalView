@@ -16,48 +16,66 @@ import java.util.concurrent.ConcurrentHashMap;
 public class PortalViewRenderer {
 
     private final PortalViewPlugin plugin;
-    // Активные фейковые блоки у каждого игрока (чтобы вовремя возвращать оригинальные блоки при отходе)
     private final Map<UUID, Map<Location, BlockData>> activeFakeBlocks = new ConcurrentHashMap<>();
+    private final Map<UUID, Location> lastRenderedEye = new ConcurrentHashMap<>();
 
     public PortalViewRenderer(PortalViewPlugin plugin) {
         this.plugin = plugin;
     }
 
-    public void captureNetherSnapshot(PortalPair pair) {
+    public void captureSnapshots(PortalPair pair) {
         PortalFrame nf = pair.getNetherFrame();
         World nether = nf.getWorld();
-        if (nether == null) return;
+        if (nether != null) {
+            Map<BlockVector, BlockData> pos = new HashMap<>();
+            Map<BlockVector, BlockData> neg = new HashMap<>();
+            captureFrameSides(nether, nf, pos, neg);
+            pair.updateNetherCache(pos, neg);
+        }
 
+        if (plugin.getPluginConfig().isBidirectional()) {
+            PortalFrame ow = pair.getOverworldFrame();
+            World overworld = ow.getWorld();
+            if (overworld != null) {
+                Map<BlockVector, BlockData> pos = new HashMap<>();
+                Map<BlockVector, BlockData> neg = new HashMap<>();
+                captureFrameSides(overworld, ow, pos, neg);
+                pair.updateOverworldCache(pos, neg);
+            }
+        }
+    }
+
+    private void captureFrameSides(
+            World targetWorld,
+            PortalFrame targetFrame,
+            Map<BlockVector, BlockData> posCache,
+            Map<BlockVector, BlockData> negCache
+    ) {
         PluginConfig cfg = plugin.getPluginConfig();
         int depth = cfg.getDepth();
         int pad = cfg.getPadding();
         Material wallMat = cfg.getBackWallMaterial();
         BlockData wallData = wallMat != Material.AIR ? wallMat.createBlockData() : null;
 
-        Map<BlockVector, BlockData> posCache = new HashMap<>();
-        Map<BlockVector, BlockData> negCache = new HashMap<>();
-
-        int width = nf.getWidth();
-        int height = nf.getHeight();
+        int width = targetFrame.getWidth();
+        int height = targetFrame.getHeight();
 
         for (int d = 1; d <= depth; d++) {
             boolean isBackWall = (d == depth && wallData != null);
             for (int w = -pad; w < width + pad; w++) {
                 for (int h = -pad; h < height + pad; h++) {
-                    int wy = nf.minY() + h;
-                    if (wy < nether.getMinHeight() || wy >= nether.getMaxHeight()) continue;
+                    int wy = targetFrame.minY() + h;
+                    if (wy < targetWorld.getMinHeight() || wy >= targetWorld.getMaxHeight()) continue;
 
                     BlockVector localPos = new BlockVector(w, h, d);
-                    Block posBlock = getBlockByLocal(nether, nf, w, h, d);
-                    Block negBlock = getBlockByLocal(nether, nf, w, h, -d);
+                    Block posBlock = getBlockByLocal(targetWorld, targetFrame, w, h, d);
+                    Block negBlock = getBlockByLocal(targetWorld, targetFrame, w, h, -d);
 
                     posCache.put(localPos, isBackWall ? wallData : sanitizeBlockData(posBlock.getBlockData()));
                     negCache.put(localPos, isBackWall ? wallData : sanitizeBlockData(negBlock.getBlockData()));
                 }
             }
         }
-
-        pair.updateCache(posCache, negCache);
     }
 
     private Block getBlockByLocal(World world, PortalFrame frame, int w, int h, int signedDepth) {
@@ -78,27 +96,47 @@ public class PortalViewRenderer {
 
     public void updatePlayerView(Player player) {
         PluginConfig cfg = plugin.getPluginConfig();
-        if (!cfg.isViewEnabled() || !player.getWorld().getName().equals(cfg.getOverworldName())) {
+        if (!cfg.isViewEnabled()) {
+            clearPlayerView(player);
+            return;
+        }
+
+        String worldName = player.getWorld().getName();
+        boolean isOverworld = worldName.equals(cfg.getOverworldName());
+        boolean isNether = cfg.isBidirectional() && worldName.equals(cfg.getNetherName());
+
+        if (!isOverworld && !isNether) {
             clearPlayerView(player);
             return;
         }
 
         Location eye = player.getEyeLocation();
+        UUID uuid = player.getUniqueId();
+        Location prevEye = lastRenderedEye.get(uuid);
+
+        // Если игрок не сдвинулся минимум на 0.2 блока — не пересчитываем пирамиду видимости
+        if (prevEye != null && prevEye.getWorld() == eye.getWorld() && prevEye.distanceSquared(eye) < 0.04) {
+            return;
+        }
+
         int maxDist = cfg.getActivationDistance();
         double maxDistSq = maxDist * maxDist;
 
         List<PortalPair> nearby = plugin.getPortalStorage().getNearbyPortals(
+                isNether,
                 eye.getBlockX() >> 4,
                 eye.getBlockZ() >> 4,
                 (maxDist >> 4) + 1
         );
 
+        boolean targetIsNether = isOverworld;
         PortalPair closest = null;
         double bestDistSq = maxDistSq;
 
         for (PortalPair pair : nearby) {
-            if (!pair.hasCache()) continue;
-            Location center = pair.getOverworldFrame().getCenter();
+            if (!pair.hasCache(targetIsNether)) continue;
+            PortalFrame sourceFrame = isNether ? pair.getNetherFrame() : pair.getOverworldFrame();
+            Location center = sourceFrame.getCenter();
             if (center == null) continue;
 
             double distSq = eye.distanceSquared(center);
@@ -113,32 +151,34 @@ public class PortalViewRenderer {
             return;
         }
 
-        renderPortalForPlayer(player, closest, eye);
+        lastRenderedEye.put(uuid, eye.clone());
+        renderPortalForPlayer(player, closest, isNether, eye);
     }
-
-    private void renderPortalForPlayer(Player player, PortalPair pair, Location eye) {
-        PortalFrame ow = pair.getOverworldFrame();
-        World world = ow.getWorld();
+    private void renderPortalForPlayer(Player player, PortalPair pair, boolean viewerInNether, Location eye) {
+        PortalFrame src = viewerInNether ? pair.getNetherFrame() : pair.getOverworldFrame();
+        World world = src.getWorld();
         if (world == null) return;
 
-        // Определяем, с какой стороны рамки стоит игрок (+1 или -1), чтобы рисовать Незер с противоположной стороны
-        int playerSide;
-        if (ow.axis() == Axis.X) {
-            playerSide = eye.getZ() >= (ow.minZ() + 0.5) ? 1 : -1;
-        } else {
-            playerSide = eye.getX() >= (ow.minX() + 0.5) ? 1 : -1;
+        double planeCoord = (src.axis() == Axis.X) ? (src.minZ() + 0.5) : (src.minX() + 0.5);
+        double eyePlaneCoord = (src.axis() == Axis.X) ? eye.getZ() : eye.getX();
+
+        if (Math.abs(eyePlaneCoord - planeCoord) < 0.25) {
+            clearPlayerView(player);
+            return;
         }
 
+        int playerSide = eyePlaneCoord > planeCoord ? 1 : -1;
         int renderSign = -playerSide;
-        Map<BlockVector, BlockData> snapshot = (renderSign > 0) ? pair.getPositiveSideCache() : pair.getNegativeSideCache();
+        boolean targetIsNether = !viewerInNether;
 
+        Map<BlockVector, BlockData> snapshot = pair.getCache(targetIsNether, renderSign);
         Map<Location, BlockData> newFakeMap = new HashMap<>();
 
-        // Убираем фиолетовую плёнку портала только для этого игрока, чтобы он видел сквозь рамку
+        // Убираем фиолетовую плёнку портала только для этого игрока
         BlockData airData = Material.AIR.createBlockData();
-        for (int x = ow.minX(); x <= ow.maxX(); x++) {
-            for (int y = ow.minY(); y <= ow.maxY(); y++) {
-                for (int z = ow.minZ(); z <= ow.maxZ(); z++) {
+        for (int x = src.minX(); x <= src.maxX(); x++) {
+            for (int y = src.minY(); y <= src.maxY(); y++) {
+                for (int z = src.minZ(); z <= src.maxZ(); z++) {
                     Location loc = new Location(world, x, y, z);
                     if (loc.getBlock().getType() == Material.NETHER_PORTAL) {
                         newFakeMap.put(loc, airData);
@@ -147,41 +187,86 @@ public class PortalViewRenderer {
             }
         }
 
-        // Проецируем слепок Незера за рамкой в пределах конуса обзора (ограничиваем ширину по глубине)
-        int owWidth = ow.getWidth();
-        int owHeight = ow.getHeight();
+        int depth = plugin.getPluginConfig().getDepth();
+        int pad = plugin.getPluginConfig().getPadding();
+        int srcWidth = src.getWidth();
+        int srcHeight = src.getHeight();
+        int minH = world.getMinHeight();
+        int maxH = world.getMaxHeight();
 
-        for (Map.Entry<BlockVector, BlockData> entry : snapshot.entrySet()) {
-            BlockVector rel = entry.getKey();
-            int w = rel.getBlockX();
-            int h = rel.getBlockY();
-            int d = rel.getBlockZ();
+        BlockData shellData = (targetIsNether ? Material.NETHERRACK : Material.LIGHT_BLUE_CONCRETE).createBlockData();
 
-            int expand = Math.min(d, plugin.getPluginConfig().getPadding());
-            if (w < -expand || w >= owWidth + expand || h < -expand || h >= owHeight + expand) {
-                continue;
+        for (int d = 1; d <= depth + 1; d++) {
+            // Ограничиваем ширину/высоту перебора пропорционально глубине d
+            int dynamicPad = Math.min(pad + 1, d + 2);
+            for (int w = -dynamicPad; w < srcWidth + dynamicPad; w++) {
+                for (int h = -dynamicPad; h < srcHeight + dynamicPad; h++) {
+                    int wy = src.minY() + h;
+                    if (wy < minH || wy >= maxH) continue;
+
+                    int wx, wz;
+                    if (src.axis() == Axis.X) {
+                        wx = src.minX() + w;
+                        wz = src.minZ() + (d * renderSign);
+                    } else {
+                        wx = src.minX() + (d * renderSign);
+                        wz = src.minZ() + w;
+                    }
+
+                    if (!isVisibleThroughOpening(eye, src, planeCoord, wx + 0.5, wy + 0.5, wz + 0.5)) {
+                        continue;
+                    }
+
+                    boolean isBoundary = (d == depth + 1)
+                            || (w == -dynamicPad) || (w == srcWidth + dynamicPad - 1)
+                            || (h == -dynamicPad) || (h == srcHeight + dynamicPad - 1);
+
+                    Location targetLoc = new Location(world, wx, wy, wz);
+                    if (isBoundary) {
+                        newFakeMap.put(targetLoc, shellData);
+                    } else {
+                        BlockData data = snapshot.get(new BlockVector(w, h, d));
+                        newFakeMap.put(targetLoc, data != null ? data : shellData);
+                    }
+                }
             }
-
-            int wx, wy, wz;
-            wy = ow.minY() + h;
-            if (wy < world.getMinHeight() || wy >= world.getMaxHeight()) continue;
-
-            if (ow.axis() == Axis.X) {
-                wx = ow.minX() + w;
-                wz = ow.minZ() + (d * renderSign);
-            } else {
-                wx = ow.minX() + (d * renderSign);
-                wz = ow.minZ() + w;
-            }
-
-            Location targetLoc = new Location(world, wx, wy, wz);
-            // Не подменяем обсидиановую рамку самого портала
-            if (targetLoc.getBlock().getType() == Material.OBSIDIAN) continue;
-
-            newFakeMap.put(targetLoc, entry.getValue());
         }
 
         applyFakeBlocks(player, newFakeMap);
+    }
+
+    private boolean isVisibleThroughOpening(Location eye, PortalFrame src, double planeCoord, double bx, double by, double bz) {
+        double ex = eye.getX();
+        double ey = eye.getY();
+        double ez = eye.getZ();
+
+        double margin = 0.50;
+        double minY = src.minY() - margin;
+        double maxY = src.maxY() + 1.0 + margin;
+
+        if (src.axis() == Axis.X) {
+            double dz = bz - ez;
+            if (Math.abs(dz) < 1e-4) return false;
+            double t = (planeCoord - ez) / dz;
+            if (t <= 0.0 || t >= 1.0) return false;
+
+            double hitX = ex + (bx - ex) * t;
+            double hitY = ey + (by - ey) * t;
+
+            return hitX >= (src.minX() - margin) && hitX <= (src.maxX() + 1.0 + margin)
+                    && hitY >= minY && hitY <= maxY;
+        } else {
+            double dx = bx - ex;
+            if (Math.abs(dx) < 1e-4) return false;
+            double t = (planeCoord - ex) / dx;
+            if (t <= 0.0 || t >= 1.0) return false;
+
+            double hitZ = ez + (bz - ez) * t;
+            double hitY = ey + (by - ey) * t;
+
+            return hitZ >= (src.minZ() - margin) && hitZ <= (src.maxZ() + 1.0 + margin)
+                    && hitY >= minY && hitY <= maxY;
+        }
     }
 
     private void applyFakeBlocks(Player player, Map<Location, BlockData> newFakeMap) {
@@ -189,14 +274,12 @@ public class PortalViewRenderer {
         Map<Location, BlockData> previous = activeFakeBlocks.getOrDefault(uuid, Collections.emptyMap());
         Map<Location, BlockData> delta = new HashMap<>();
 
-        // Возвращаем реальные блоки там, где проекция больше не нужна
         for (Location oldLoc : previous.keySet()) {
             if (!newFakeMap.containsKey(oldLoc)) {
                 delta.put(oldLoc, oldLoc.getBlock().getBlockData());
             }
         }
 
-        // Отправляем новые или изменившиеся фейковые блоки
         for (Map.Entry<Location, BlockData> entry : newFakeMap.entrySet()) {
             BlockData prevData = previous.get(entry.getKey());
             if (!entry.getValue().equals(prevData)) {
@@ -212,6 +295,7 @@ public class PortalViewRenderer {
     }
 
     public void clearPlayerView(Player player) {
+        lastRenderedEye.remove(player.getUniqueId());
         Map<Location, BlockData> previous = activeFakeBlocks.remove(player.getUniqueId());
         if (previous == null || previous.isEmpty() || !player.isOnline()) return;
 
@@ -231,5 +315,6 @@ public class PortalViewRenderer {
             clearPlayerView(player);
         }
         activeFakeBlocks.clear();
+        lastRenderedEye.clear();
     }
 }
