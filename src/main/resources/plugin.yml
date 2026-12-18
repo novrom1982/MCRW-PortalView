@@ -1,0 +1,19 @@
+name: MCRW-PortalView
+version: '1.0.0'
+main: ru.mcrealworld.portalview.PortalViewPlugin
+api-version: '26.3'
+authors: [_Roman_]
+website: http://mcrealworld.ru
+depend: [WorldGuard]
+
+commands:
+  portalview:
+    description: Управление порталами MCRW-PortalView
+    usage: /portalview <importwg|touch|reload|info>
+    aliases: [pv, mcrwpv]
+    permission: mcrw.portalview.admin
+
+permissions:
+  mcrw.portalview.admin:
+    description: Полный доступ к командам MCRW-PortalView
+    default: op
