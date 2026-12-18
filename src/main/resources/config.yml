@@ -1,0 +1,36 @@
+# Язык плагина (ru_RU или en_US)
+language: ru_RU
+
+# Настройки миров и регионов WorldGuard
+worlds:
+  overworld: world
+  nether: world_nether
+  overworld-region-prefix: "portal_"
+  nether-region-suffix: "_n"
+
+# Настройки визуализации «окна в Незер»
+view:
+  enabled: true
+  # Дистанция от рамки портала в блоках, на которой игрок видит Незер
+  activation-distance: 14
+  # Глубина прорисовки блоков Незера за рамкой (в блоках)
+  depth: 6
+  # Ширина/высота области захвата за рамкой
+  padding: 2
+  # Отображать ли проекцию игроков (Mannequin/копию), стоящих по ту сторону портала
+  show-players-through-portal: true
+  # Частота обновления проекции (в тиках, 2 тика = 0.1 сек)
+  update-interval-ticks: 2
+
+# Настройки прогрузки чанков и регенерации сундуков (/portalview touch)
+touch:
+  # Сколько порталов обрабатывать за один шаг (чтобы не нагружать TPS)
+  portals-per-batch: 2
+  # Пауза между шагами в тиках (10 тиков = 0.5 сек)
+  batch-delay-ticks: 10
+  # Восстанавливать ли сундуки разрушенных порталов при прогрузке
+  restore-chests: true
+  # Таблица лута для наполнения сундуков (VANILLA_RUINED_PORTAL)
+  loot-table: "minecraft:chests/ruined_portal"
+  # Автоматический запуск touch по расписанию (в часах, 0 = только вручную командой)
+  auto-touch-interval-hours: 0
