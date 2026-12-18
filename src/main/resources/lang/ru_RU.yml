@@ -1,0 +1,23 @@
+prefix: "<gold>[MCRW-PortalView]</gold> "
+no-permission: "<red>У вас нет прав на выполнение этой команды.</red>"
+reloaded: "<green>Конфигурация и языковой файл успешно перезагружены.</green>"
+info: "<gray>Загружено связок порталов: <gold>{count}</gold>. Режим проекции: <yellow>{view}</yellow>.</gray>"
+
+import:
+  started: "<yellow>Сканирование регионов WorldGuard (<gold>{prefix}X</gold> <-> <gold>{prefix}X{suffix}</gold>)...</yellow>"
+  finished: "<green>Импорт завершён! Найдено связок: <gold>{imported}</gold>, сундуков: <gold>{chests}</gold>.</green>"
+  missing-nether: "<red>Пропущены (нет пары в Незере): <gray>{list}</gray></red>"
+  missing-frame: "<red>Не найдена рамка портала в регионах: <gray>{list}</gray></red>"
+
+touch:
+  already-running: "<red>Процесс прогрузки порталов уже запущен ({current}/{total}).</red>"
+  started: "<yellow>Запущена асинхронная прогрузка <gold>{total}</gold> порталов и проверка сундуков...</yellow>"
+  progress: "<gray>Прогресс прогрузки: <gold>{current}/{total}</gold> (восстановлено сундуков: <green>{chests}</green>).</gray>"
+  finished: "<green>Прогрузка завершена! Обработано порталов: <gold>{total}</gold>, обновлено кэшей: <gold>{cached}</gold>, восстановлено сундуков: <gold>{chests}</gold>.</green>"
+
+usage:
+  - "<gold>=== MCRW-PortalView ===</gold>"
+  - "<yellow>/portalview importwg</yellow> <gray>— импортировать порталы и сундуки из регионов WG</gray>"
+  - "<yellow>/portalview touch</yellow> <gray>— прогрузить чанки всех порталов и восстановить сундуки</gray>"
+  - "<yellow>/portalview info</yellow> <gray>— показать статистику загруженных порталов</gray>"
+  - "<yellow>/portalview reload</yellow> <gray>— перезагрузить config.yml и локализацию</gray>"
