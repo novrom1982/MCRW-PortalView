@@ -1,0 +1,23 @@
+prefix: "<gold>[MCRW-PortalView]</gold> "
+no-permission: "<red>You do not have permission to execute this command.</red>"
+reloaded: "<green>Configuration and language files reloaded.</green>"
+info: "<gray>Loaded portal pairs: <gold>{count}</gold>. View projection: <yellow>{view}</yellow>.</gray>"
+
+import:
+  started: "<yellow>Scanning WorldGuard regions (<gold>{prefix}X</gold> <-> <gold>{prefix}X{suffix}</gold>)...</yellow>"
+  finished: "<green>Import complete! Portal pairs: <gold>{imported}</gold>, chests linked: <gold>{chests}</gold>.</green>"
+  missing-nether: "<red>Skipped (missing Nether region): <gray>{list}</gray></red>"
+  missing-frame: "<red>Portal frame not found in regions: <gray>{list}</gray></red>"
+
+touch:
+  already-running: "<red>Portal touch task is already running ({current}/{total}).</red>"
+  started: "<yellow>Started async chunk touch for <gold>{total}</gold> portals and chest restoration...</yellow>"
+  progress: "<gray>Touch progress: <gold>{current}/{total}</gold> (chests restored: <green>{chests}</green>).</gray>"
+  finished: "<green>Touch complete! Portals processed: <gold>{total}</gold>, caches updated: <gold>{cached}</gold>, chests restored: <gold>{chests}</gold>.</green>"
+
+usage:
+  - "<gold>=== MCRW-PortalView ===</gold>"
+  - "<yellow>/portalview importwg</yellow> <gray>— import portals and chests from WG regions</gray>"
+  - "<yellow>/portalview touch</yellow> <gray>— load portal chunks and restore chest loot</gray>"
+  - "<yellow>/portalview info</yellow> <gray>— show loaded portal statistics</gray>"
+  - "<yellow>/portalview reload</yellow> <gray>— reload config.yml and language files</gray>"
