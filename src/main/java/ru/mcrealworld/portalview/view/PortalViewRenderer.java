@@ -13,6 +13,13 @@ import ru.mcrealworld.portalview.model.PortalPair;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
+private final PortalPlayerProjector playerProjector;
+
+public PortalViewRenderer(PortalViewPlugin plugin) {
+    this.plugin = plugin;
+    this.playerProjector = new PortalPlayerProjector(plugin);
+}
+
 public class PortalViewRenderer {
 
     private final PortalViewPlugin plugin;
