@@ -91,6 +91,8 @@ public class PortalPlayerProjector {
                 }
             } else {
                 mannequin.teleport(projectedLoc);
+                mannequin.setRotation(projectedLoc.getYaw(), projectedLoc.getPitch());
+                mannequin.setBodyYaw(projectedLoc.getYaw());
                 syncAppearance(mannequin, target);
             }
         }
@@ -147,16 +149,35 @@ public class PortalPlayerProjector {
             outZ = srcFrame.minZ() + wOffset;
         }
 
-        // Корректируем угол взгляда yaw с учётом ориентации рамок и стороны входа/выхода
-        float yaw = tLoc.getYaw();
+        // Переводим вектор взгляда target в локальные координаты (forward = от рамки к игроку, right = вдоль ширины)
+        double rad = Math.toRadians(tLoc.getYaw());
+        double vx = -Math.sin(rad);
+        double vz = Math.cos(rad);
+
         int dstSideSign = dSigned >= 0 ? 1 : -1;
-        if (dstSideSign != renderSign) {
-            yaw += 180.0f;
-        }
-        if (dstFrame.axis() != srcFrame.axis()) {
-            yaw += (srcFrame.axis() == Axis.X) ? -90.0f : 90.0f;
+        double forward, right;
+        if (dstFrame.axis() == Axis.X) {
+            right = vx;
+            forward = vz * dstSideSign;
+        } else {
+            right = vz;
+            forward = vx * dstSideSign;
         }
 
+        // Инвертируем forward, чтобы взгляд на свою рамку превращался во взгляд из глубины на зрителя
+        double outForward = forward;
+        double outRight = -right;
+
+        double outVx, outVz;
+        if (srcFrame.axis() == Axis.X) {
+            outVx = outRight;
+            outVz = outForward * renderSign;
+        } else {
+            outVx = outForward * renderSign;
+            outVz = outRight;
+        }
+
+        float yaw = (float) Math.toDegrees(Math.atan2(-outVx, outVz));
         return new Location(srcWorld, outX, outY, outZ, yaw, tLoc.getPitch());
     }
 
@@ -170,11 +191,22 @@ public class PortalPlayerProjector {
             m.setInvulnerable(true);
             m.setCollidable(false);
             m.setSilent(true);
-            m.setImmovable(true);
-            m.setHideDescription(true);
+            m.setImmovable(false); // Важно! При true клиент замораживает поворот головы и тела манекена
+            m.setDescription(null);
             m.setCustomNameVisible(true);
             m.customName(Component.text(target.getName()));
-            m.setProfile(ResolvableProfile.resolvableProfile(target.getPlayerProfile()));
+            var profile = target.getPlayerProfile();
+            var builder = ResolvableProfile.resolvableProfile()
+                    .name(target.getName())
+                    .uuid(target.getUniqueId());
+            for (var prop : profile.getProperties()) {
+                if ("textures".equals(prop.getName())) {
+                    builder.addProperty(prop);
+                }
+            }
+            m.setProfile(builder.build());
+            m.setRotation(loc.getYaw(), loc.getPitch());
+            m.setBodyYaw(loc.getYaw());
             syncAppearance(m, target);
             viewer.showEntity(plugin, m);
         });

@@ -6,7 +6,6 @@ import com.sk89q.worldguard.WorldGuard;
 import com.sk89q.worldguard.protection.managers.RegionManager;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import org.bukkit.*;
-import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.Directional;
@@ -75,6 +74,8 @@ public class WorldGuardImporter {
             List<PortalPair> importedPairs, List<String> missingNether, List<String> missingFrame,
             int[] chestCount, CommandSender sender
     ) {
+        if (!plugin.isEnabled()) return;
+
         if (index >= regions.size()) {
             plugin.getPortalStorage().replaceAll(importedPairs);
             plugin.getLangManager().send(sender, "import.finished", Map.of(
@@ -90,6 +91,10 @@ public class WorldGuardImporter {
             return;
         }
 
+        if (index > 0 && index % 50 == 0) {
+            sender.sendMessage("§7[MCRW-PortalView] Просканировано регионов: §6" + index + "/" + regions.size() + "§7...");
+        }
+
         ProtectedRegion owRegion = regions.get(index);
         String id = owRegion.getId();
         ProtectedRegion netherRegion = netherManager.getRegion(id + suffix);
@@ -100,32 +105,40 @@ public class WorldGuardImporter {
             return;
         }
 
-        List<CompletableFuture<Chunk>> chunkFutures = new ArrayList<>();
-        collectRegionChunks(owWorld, owRegion, chunkFutures);
-        collectRegionChunks(netherWorld, netherRegion, chunkFutures);
+        List<CompletableFuture<Chunk>> owFutures = collectRegionChunks(owWorld, owRegion);
+        List<CompletableFuture<Chunk>> netherFutures = collectRegionChunks(netherWorld, netherRegion);
 
-        CompletableFuture.allOf(chunkFutures.toArray(new CompletableFuture[0])).thenRun(() ->
+        List<CompletableFuture<Chunk>> allFutures = new ArrayList<>(owFutures);
+        allFutures.addAll(netherFutures);
+
+        CompletableFuture.allOf(allFutures.toArray(new CompletableFuture[0])).thenRun(() ->
                 Bukkit.getScheduler().runTask(plugin, () -> {
-                    ScanResult owScan = scanRegion(owWorld, owRegion, true);
-                    ScanResult netherScan = scanRegion(netherWorld, netherRegion, false);
+                    // Делаем лёгкие снимки чанков в главном потоке (мгновенно), а сам перебор блоков уносим в async!
+                    Map<Long, ChunkSnapshot> owSnaps = takeSnapshots(owFutures);
+                    Map<Long, ChunkSnapshot> netherSnaps = takeSnapshots(netherFutures);
 
-                    if (owScan.frame == null || netherScan.frame == null) {
-                        missingFrame.add(id);
-                    } else {
-                        PortalPair pair = new PortalPair(id, owScan.frame, netherScan.frame, owScan.chest);
-                        plugin.getRenderer().captureSnapshots(pair);
-                        importedPairs.add(pair);
-                        if (owScan.chest != null) {
-                            chestCount[0]++;
-                        }
-                    }
+                    Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+                        ScanResult owScan = scanFromSnapshots(owWorld.getName(), owSnaps, owRegion, true);
+                        ScanResult netherScan = scanFromSnapshots(netherWorld.getName(), netherSnaps, netherRegion, false);
 
-                    processNextRegion(regions, index + 1, owWorld, netherWorld, netherManager, suffix, importedPairs, missingNether, missingFrame, chestCount, sender);
+                        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                            if (owScan.frame == null || netherScan.frame == null) {
+                                missingFrame.add(id);
+                            } else {
+                                PortalPair pair = new PortalPair(id, owScan.frame, netherScan.frame, owScan.chest);
+                                importedPairs.add(pair);
+                                if (owScan.chest != null) {
+                                    chestCount[0]++;
+                                }
+                            }
+                            processNextRegion(regions, index + 1, owWorld, netherWorld, netherManager, suffix, importedPairs, missingNether, missingFrame, chestCount, sender);
+                        }, 1L);
+                    });
                 })
         );
     }
 
-    private void collectRegionChunks(World world, ProtectedRegion region, List<CompletableFuture<Chunk>> futures) {
+    private List<CompletableFuture<Chunk>> collectRegionChunks(World world, ProtectedRegion region) {
         BlockVector3 min = region.getMinimumPoint();
         BlockVector3 max = region.getMaximumPoint();
         int minCx = min.x() >> 4;
@@ -133,14 +146,26 @@ public class WorldGuardImporter {
         int minCz = min.z() >> 4;
         int maxCz = max.z() >> 4;
 
+        List<CompletableFuture<Chunk>> list = new ArrayList<>();
         for (int cx = minCx; cx <= maxCx; cx++) {
             for (int cz = minCz; cz <= maxCz; cz++) {
-                futures.add(world.getChunkAtAsync(cx, cz));
+                list.add(world.getChunkAtAsync(cx, cz));
             }
         }
+        return list;
     }
 
-    private ScanResult scanRegion(World world, ProtectedRegion region, boolean searchChest) {
+    private Map<Long, ChunkSnapshot> takeSnapshots(List<CompletableFuture<Chunk>> futures) {
+        Map<Long, ChunkSnapshot> map = new HashMap<>();
+        for (CompletableFuture<Chunk> f : futures) {
+            Chunk c = f.join();
+            long key = (((long) c.getX()) << 32) | (c.getZ() & 0xffffffffL);
+            map.put(key, c.getChunkSnapshot(false, false, false));
+        }
+        return map;
+    }
+
+    private ScanResult scanFromSnapshots(String worldName, Map<Long, ChunkSnapshot> snaps, ProtectedRegion region, boolean searchChest) {
         BlockVector3 min = region.getMinimumPoint();
         BlockVector3 max = region.getMaximumPoint();
 
@@ -150,11 +175,16 @@ public class WorldGuardImporter {
         ChestData foundChest = null;
 
         for (int x = min.x(); x <= max.x(); x++) {
-            for (int y = min.y(); y <= max.y(); y++) {
-                for (int z = min.z(); z <= max.z(); z++) {
-                    Block block = world.getBlockAt(x, y, z);
-                    Material type = block.getType();
+            for (int z = min.z(); z <= max.z(); z++) {
+                long key = (((long) (x >> 4)) << 32) | ((z >> 4) & 0xffffffffL);
+                ChunkSnapshot snap = snaps.get(key);
+                if (snap == null) continue;
 
+                int lx = x & 15;
+                int lz = z & 15;
+
+                for (int y = min.y(); y <= max.y(); y++) {
+                    Material type = snap.getBlockType(lx, y, lz);
                     if (type == Material.NETHER_PORTAL) {
                         pMinX = Math.min(pMinX, x);
                         pMinY = Math.min(pMinY, y);
@@ -163,23 +193,23 @@ public class WorldGuardImporter {
                         pMaxY = Math.max(pMaxY, y);
                         pMaxZ = Math.max(pMaxZ, z);
 
-                        if (axis == null && block.getBlockData() instanceof Orientable orientable) {
+                        if (axis == null && snap.getBlockData(lx, y, lz) instanceof Orientable orientable) {
                             axis = orientable.getAxis();
                         }
                     } else if (searchChest && foundChest == null && type == Material.CHEST) {
                         BlockFace facing = BlockFace.NORTH;
-                        BlockData data = block.getBlockData();
+                        BlockData data = snap.getBlockData(lx, y, lz);
                         if (data instanceof Directional directional) {
                             facing = directional.getFacing();
                         }
-                        foundChest = new ChestData(world.getName(), x, y, z, facing);
+                        foundChest = new ChestData(worldName, x, y, z, facing);
                     }
                 }
             }
         }
 
         PortalFrame frame = (axis != null)
-                ? new PortalFrame(world.getName(), pMinX, pMinY, pMinZ, pMaxX, pMaxY, pMaxZ, axis)
+                ? new PortalFrame(worldName, pMinX, pMinY, pMinZ, pMaxX, pMaxY, pMaxZ, axis)
                 : null;
 
         return new ScanResult(frame, foundChest);

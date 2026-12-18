@@ -11,6 +11,7 @@ import ru.mcrealworld.portalview.model.PortalFrame;
 import ru.mcrealworld.portalview.model.PortalPair;
 
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class PortalViewRenderer {
@@ -19,6 +20,7 @@ public class PortalViewRenderer {
     private final PortalPlayerProjector playerProjector;
     private final Map<UUID, Map<Location, BlockData>> activeFakeBlocks = new ConcurrentHashMap<>();
     private final Map<UUID, Location> lastRenderedEye = new ConcurrentHashMap<>();
+    private final Set<String> loadingPortals = ConcurrentHashMap.newKeySet();
 
     public PortalViewRenderer(PortalViewPlugin plugin) {
         this.plugin = plugin;
@@ -128,7 +130,6 @@ public class PortalViewRenderer {
         double bestDistSq = maxDistSq;
 
         for (PortalPair pair : nearby) {
-            if (!pair.hasCache(targetIsNether)) continue;
             PortalFrame sourceFrame = isNether ? pair.getNetherFrame() : pair.getOverworldFrame();
             Location center = sourceFrame.getCenter();
             if (center == null) continue;
@@ -138,6 +139,16 @@ public class PortalViewRenderer {
                 bestDistSq = distSq;
                 closest = pair;
             }
+        }
+
+        if (closest == null) {
+            clearPlayerView(player);
+            return;
+        }
+
+        if (!closest.hasCache(targetIsNether)) {
+            lazyLoadCache(closest);
+            return;
         }
 
         if (closest == null) {
@@ -331,5 +342,27 @@ public class PortalViewRenderer {
         }
         activeFakeBlocks.clear();
         lastRenderedEye.clear();
+    }
+
+    private void lazyLoadCache(PortalPair pair) {
+        if (!loadingPortals.add(pair.getId())) return;
+        PortalFrame ow = pair.getOverworldFrame();
+        PortalFrame nf = pair.getNetherFrame();
+        World owWorld = ow.getWorld();
+        World netherWorld = nf.getWorld();
+        if (owWorld == null || netherWorld == null) {
+            loadingPortals.remove(pair.getId());
+            return;
+        }
+        CompletableFuture.allOf(
+                owWorld.getChunkAtAsync(ow.getChunkX(), ow.getChunkZ()),
+                netherWorld.getChunkAtAsync(nf.getChunkX(), nf.getChunkZ())
+        ).thenRun(() -> Bukkit.getScheduler().runTask(plugin, () -> {
+            try {
+                captureSnapshots(pair);
+            } finally {
+                loadingPortals.remove(pair.getId());
+            }
+        }));
     }
 }

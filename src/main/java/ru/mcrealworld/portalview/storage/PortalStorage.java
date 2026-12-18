@@ -48,7 +48,8 @@ public class PortalStorage {
             if (ow == null || nether == null) continue;
 
             ChestData chest = readChest(sec.getConfigurationSection("chest"));
-            registerPair(new PortalPair(id, ow, nether, chest));
+            boolean manual = sec.getBoolean("manual", false);
+            registerPair(new PortalPair(id, ow, nether, chest, manual));
         }
     }
 
@@ -60,6 +61,9 @@ public class PortalStorage {
             writeFrame(cfg, base + ".nether", pair.getNetherFrame());
             if (pair.getChestData() != null) {
                 writeChest(cfg, base + ".chest", pair.getChestData());
+            }
+            if (pair.isManual()) {
+                cfg.set(base + ".manual", true);
             }
         }
 
@@ -78,15 +82,49 @@ public class PortalStorage {
     }
 
     public void replaceAll(Collection<PortalPair> newPairs) {
+        List<PortalPair> preservedManual = portals.values().stream()
+                .filter(PortalPair::isManual)
+                .toList();
+
         portals.clear();
         overworldChunkIndex.clear();
         netherChunkIndex.clear();
+
+        for (PortalPair manualPair : preservedManual) {
+            registerPair(manualPair);
+        }
         for (PortalPair pair : newPairs) {
-            registerPair(pair);
+            if (!portals.containsKey(pair.getId())) {
+                registerPair(pair);
+            }
         }
         saveAsync();
     }
 
+    public void upsertPair(PortalPair pair) {
+        removePairFromIndex(portals.get(pair.getId()));
+        registerPair(pair);
+        saveAsync();
+    }
+
+    public boolean removePair(String id) {
+        PortalPair removed = portals.remove(id);
+        if (removed == null) return false;
+        removePairFromIndex(removed);
+        saveAsync();
+        return true;
+    }
+
+    private void removePairFromIndex(PortalPair old) {
+        if (old == null) return;
+        PortalFrame ow = old.getOverworldFrame();
+        List<PortalPair> owList = overworldChunkIndex.get(getChunkKey(ow.getChunkX(), ow.getChunkZ()));
+        if (owList != null) owList.remove(old);
+
+        PortalFrame nf = old.getNetherFrame();
+        List<PortalPair> nfList = netherChunkIndex.get(getChunkKey(nf.getChunkX(), nf.getChunkZ()));
+        if (nfList != null) nfList.remove(old);
+    }
     private void registerPair(PortalPair pair) {
         portals.put(pair.getId(), pair);
 

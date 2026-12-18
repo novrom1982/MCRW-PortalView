@@ -13,20 +13,23 @@ public class PortalPair {
     private final PortalFrame overworldFrame;
     private final PortalFrame netherFrame;
     private ChestData chestData;
+    private final boolean manual;
 
-    // Кэш блоков Незера (для отображения в Обычном мире)
     private final Map<BlockVector, BlockData> netherPosCache = new ConcurrentHashMap<>();
     private final Map<BlockVector, BlockData> netherNegCache = new ConcurrentHashMap<>();
-
-    // Кэш блоков Обычного мира (для отображения в Незере)
     private final Map<BlockVector, BlockData> owPosCache = new ConcurrentHashMap<>();
     private final Map<BlockVector, BlockData> owNegCache = new ConcurrentHashMap<>();
 
     public PortalPair(String id, PortalFrame overworldFrame, PortalFrame netherFrame, ChestData chestData) {
+        this(id, overworldFrame, netherFrame, chestData, false);
+    }
+
+    public PortalPair(String id, PortalFrame overworldFrame, PortalFrame netherFrame, ChestData chestData, boolean manual) {
         this.id = id;
         this.overworldFrame = overworldFrame;
         this.netherFrame = netherFrame;
         this.chestData = chestData;
+        this.manual = manual;
     }
 
     public String getId() { return id; }
@@ -34,6 +37,7 @@ public class PortalPair {
     public PortalFrame getNetherFrame() { return netherFrame; }
     public ChestData getChestData() { return chestData; }
     public void setChestData(ChestData chestData) { this.chestData = chestData; }
+    public boolean isManual() { return manual; }
 
     public Map<BlockVector, BlockData> getCache(boolean targetIsNether, int sign) {
         if (targetIsNether) {

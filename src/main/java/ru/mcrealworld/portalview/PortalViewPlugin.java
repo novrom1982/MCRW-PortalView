@@ -46,9 +46,6 @@ public class PortalViewPlugin extends JavaPlugin {
         touchTask.startAutoScheduler();
 
         // После старта сервера прогреваем кэш блоков Незера для уже сохранённых порталов
-        if (portalStorage.size() > 0) {
-            getServer().getScheduler().runTaskLater(this, () -> touchTask.startTouch(getServer().getConsoleSender()), 40L);
-        }
 
         getLogger().info("MCRW-PortalView v" + getPluginMeta().getVersion() + " enabled! Loaded portals: " + portalStorage.size());
     }
