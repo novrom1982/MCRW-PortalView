@@ -29,6 +29,7 @@ public class PortalTouchTask {
 
     private final PortalViewPlugin plugin;
     private final AtomicBoolean running = new AtomicBoolean(false);
+    private final AtomicBoolean stopRequested = new AtomicBoolean(false);
     private final AtomicInteger currentIndex = new AtomicInteger(0);
     private int totalCount = 0;
     private BukkitTask autoTask;
@@ -58,6 +59,15 @@ public class PortalTouchTask {
         }
     }
 
+    public void stopTouch(CommandSender sender) {
+        if (!running.get()) {
+            sender.sendMessage("§7[MCRW-PortalView] Прогрузка сейчас не запущена.");
+            return;
+        }
+        stopRequested.set(true);
+        sender.sendMessage("§e[MCRW-PortalView] Остановка прогрузки после текущего шага...");
+    }
+
     public void startTouch(CommandSender sender) {
         List<PortalPair> all = new ArrayList<>(plugin.getPortalStorage().getAllPortals());
         if (all.isEmpty()) {
@@ -73,24 +83,25 @@ public class PortalTouchTask {
             return;
         }
 
+        this.stopRequested.set(false);
         this.totalCount = all.size();
         this.currentIndex.set(0);
-        AtomicInteger cachedCount = new AtomicInteger(0);
         AtomicInteger restoredChests = new AtomicInteger(0);
 
         plugin.getLangManager().send(sender, "touch.started", Map.of("total", String.valueOf(totalCount)));
-        processBatch(all, 0, cachedCount, restoredChests, sender);
+        processBatch(all, 0, restoredChests, sender);
     }
 
     private void processBatch(
             List<PortalPair> list,
             int startIdx,
-            AtomicInteger cachedCount,
             AtomicInteger restoredChests,
             CommandSender sender
     ) {
-        if (!plugin.isEnabled()) {
+        if (!plugin.isEnabled() || stopRequested.get()) {
             running.set(false);
+            stopRequested.set(false);
+            sender.sendMessage("§c[MCRW-PortalView] Прогрузка остановлена на §6" + startIdx + "/" + totalCount + "§c.");
             return;
         }
 
@@ -98,7 +109,7 @@ public class PortalTouchTask {
             running.set(false);
             plugin.getLangManager().send(sender, "touch.finished", Map.of(
                     "total", String.valueOf(totalCount),
-                    "cached", String.valueOf(cachedCount.get()),
+                    "cached", String.valueOf(totalCount),
                     "chests", String.valueOf(restoredChests.get())
             ));
             return;
@@ -109,10 +120,8 @@ public class PortalTouchTask {
         int endIdx = Math.min(startIdx + batchSize, list.size());
 
         List<CompletableFuture<Void>> batchFutures = new ArrayList<>();
-
         for (int i = startIdx; i < endIdx; i++) {
-            PortalPair pair = list.get(i);
-            batchFutures.add(touchSinglePortal(pair, cachedCount, restoredChests));
+            batchFutures.add(touchSinglePortal(list.get(i), restoredChests));
         }
 
         CompletableFuture.allOf(batchFutures.toArray(new CompletableFuture[0])).thenRun(() -> {
@@ -129,17 +138,13 @@ public class PortalTouchTask {
 
             Bukkit.getScheduler().runTaskLater(
                     plugin,
-                    () -> processBatch(list, endIdx, cachedCount, restoredChests, sender),
+                    () -> processBatch(list, endIdx, restoredChests, sender),
                     cfg.getBatchDelayTicks()
             );
         });
     }
 
-    private CompletableFuture<Void> touchSinglePortal(
-            PortalPair pair,
-            AtomicInteger cachedCount,
-            AtomicInteger restoredChests
-    ) {
+    private CompletableFuture<Void> touchSinglePortal(PortalPair pair, AtomicInteger restoredChests) {
         PortalFrame ow = pair.getOverworldFrame();
         PortalFrame nf = pair.getNetherFrame();
         World owWorld = ow.getWorld();
@@ -149,39 +154,39 @@ public class PortalTouchTask {
             return CompletableFuture.completedFuture(null);
         }
 
-        List<CompletableFuture<Chunk>> chunks = new ArrayList<>();
-        chunks.add(owWorld.getChunkAtAsync(ow.getChunkX(), ow.getChunkZ(), true));
+        int owCx = ow.getChunkX();
+        int owCz = ow.getChunkZ();
+        int nfCx = nf.getChunkX();
+        int nfCz = nf.getChunkZ();
 
-        // Подгружаем чанки в радиусе глубины проекции в Незере, чтобы обновить кэш без лагов
-        int chunkRadius = (plugin.getPluginConfig().getDepth() >> 4) + 1;
-        for (int dx = -chunkRadius; dx <= chunkRadius; dx++) {
-            for (int dz = -chunkRadius; dz <= chunkRadius; dz++) {
-                chunks.add(netherWorld.getChunkAtAsync(nf.getChunkX() + dx, nf.getChunkZ() + dz, true));
-            }
-        }
+        List<CompletableFuture<Chunk>> chunks = new ArrayList<>(3);
+        chunks.add(owWorld.getChunkAtAsync(owCx, owCz, false));
+        chunks.add(netherWorld.getChunkAtAsync(nfCx, nfCz, false));
 
         ChestData chestData = pair.getChestData();
-        if (chestData != null && chestData.toLocation() != null) {
-            Location cLoc = chestData.toLocation();
-            chunks.add(owWorld.getChunkAtAsync(cLoc.getBlockX() >> 4, cLoc.getBlockZ() >> 4, true));
+        int chestCx = owCx;
+        int chestCz = owCz;
+        if (chestData != null) {
+            chestCx = chestData.x() >> 4;
+            chestCz = chestData.z() >> 4;
+            if (chestCx != owCx || chestCz != owCz) {
+                chunks.add(owWorld.getChunkAtAsync(chestCx, chestCz, false));
+            }
         }
 
         return CompletableFuture.allOf(chunks.toArray(new CompletableFuture[0])).thenCompose(v -> {
             CompletableFuture<Void> syncDone = new CompletableFuture<>();
             Bukkit.getScheduler().runTask(plugin, () -> {
                 try {
-                    // Помечаем чанк портала как активный (сбрасывает таймер неактивности)
-                    Chunk owChunk = owWorld.getChunkAt(ow.getChunkX(), ow.getChunkZ());
-                    owChunk.setInhabitedTime(Math.max(owChunk.getInhabitedTime(), 200L));
+                    if (owWorld.isChunkLoaded(owCx, owCz)) {
+                        Chunk owChunk = owWorld.getChunkAt(owCx, owCz);
+                        owChunk.setInhabitedTime(Math.max(owChunk.getInhabitedTime(), 200L));
+                    }
+                    if (netherWorld.isChunkLoaded(nfCx, nfCz)) {
+                        Chunk netherChunk = netherWorld.getChunkAt(nfCx, nfCz);
+                        netherChunk.setInhabitedTime(Math.max(netherChunk.getInhabitedTime(), 200L));
+                    }
 
-                    Chunk netherChunk = netherWorld.getChunkAt(nf.getChunkX(), nf.getChunkZ());
-                    netherChunk.setInhabitedTime(Math.max(netherChunk.getInhabitedTime(), 200L));
-
-                    // Обновляем кэш блоков Незера для проекции
-                    plugin.getRenderer().captureSnapshots(pair);
-                    cachedCount.incrementAndGet();
-
-                    // Проверяем и восстанавливаем сундук разрушенного портала
                     if (plugin.getPluginConfig().isRestoreChests() && chestData != null) {
                         if (restoreChestIfNeeded(chestData)) {
                             restoredChests.incrementAndGet();
@@ -215,7 +220,6 @@ public class PortalTouchTask {
         }
 
         Inventory inv = chest.getBlockInventory();
-        // Если сундук не был сломан и в нём всё ещё лежат предметы — не трогаем
         if (!wasBroken && !inv.isEmpty()) {
             return false;
         }
