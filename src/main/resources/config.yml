@@ -29,9 +29,9 @@ view:
 # Настройки прогрузки чанков и регенерации сундуков (/portalview touch)
 touch:
   # Сколько порталов обрабатывать за один шаг (чтобы не нагружать TPS)
-  portals-per-batch: 2
+  portals-per-batch: 1
   # Пауза между шагами в тиках (10 тиков = 0.5 сек)
-  batch-delay-ticks: 10
+  batch-delay-ticks: 25
   # Восстанавливать ли сундуки разрушенных порталов при прогрузке
   restore-chests: true
   # Таблица лута для наполнения сундуков (VANILLA_RUINED_PORTAL)
