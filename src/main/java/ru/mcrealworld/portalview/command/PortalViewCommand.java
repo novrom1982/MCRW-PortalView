@@ -39,6 +39,7 @@ public class PortalViewCommand implements CommandExecutor, TabCompleter {
         switch (args[0].toLowerCase()) {
             case "importwg" -> plugin.getWgImporter().runImport(sender);
             case "touch" -> plugin.getTouchTask().startTouch(sender);
+                if (args.length > 1 && args[1].equalsIgnoreCase("stop")) { plugin.getTouchTask().stopTouch(sender); return true; }
             case "add" -> {
                 if (!(sender instanceof Player player)) {
                     sender.sendMessage("Команда доступна только игрокам.");
