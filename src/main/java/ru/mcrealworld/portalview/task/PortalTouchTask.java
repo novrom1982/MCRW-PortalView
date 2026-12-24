@@ -9,6 +9,8 @@ import org.bukkit.block.Block;
 import org.bukkit.block.Chest;
 import org.bukkit.block.data.Directional;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.loot.LootTable;
 import org.bukkit.scheduler.BukkitTask;
@@ -91,7 +93,6 @@ public class PortalTouchTask {
         plugin.getLangManager().send(sender, "touch.started", Map.of("total", String.valueOf(totalCount)));
         processBatch(all, 0, restoredChests, sender);
     }
-
     private void processBatch(
             List<PortalPair> list,
             int startIdx,
@@ -179,12 +180,10 @@ public class PortalTouchTask {
             Bukkit.getScheduler().runTask(plugin, () -> {
                 try {
                     if (owWorld.isChunkLoaded(owCx, owCz)) {
-                        Chunk owChunk = owWorld.getChunkAt(owCx, owCz);
-                        owChunk.setInhabitedTime(Math.max(owChunk.getInhabitedTime(), 200L));
+                        markChunkStoragesDirty(owWorld.getChunkAt(owCx, owCz), ow);
                     }
                     if (netherWorld.isChunkLoaded(nfCx, nfCz)) {
-                        Chunk netherChunk = netherWorld.getChunkAt(nfCx, nfCz);
-                        netherChunk.setInhabitedTime(Math.max(netherChunk.getInhabitedTime(), 200L));
+                        markChunkStoragesDirty(netherWorld.getChunkAt(nfCx, nfCz), nf);
                     }
 
                     if (plugin.getPluginConfig().isRestoreChests() && chestData != null) {
@@ -198,6 +197,29 @@ public class PortalTouchTask {
             });
             return syncDone;
         });
+    }
+
+    private void markChunkStoragesDirty(Chunk chunk, PortalFrame frame) {
+        // 1. region/*.mca — всегда инкрементируем, чтобы dirty-флаг ставился при каждом проходе
+        chunk.setInhabitedTime(Math.max(chunk.getInhabitedTime(), 200L) + 1L);
+
+        // 2. entities/*.mca — принудительно загружаем секцию сущностей и помечаем её dirty
+        Entity[] entities = chunk.getEntities();
+        if (entities.length > 0) {
+            Entity first = entities[0];
+            first.setPersistent(first.isPersistent());
+        } else {
+            Location markerLoc = new Location(chunk.getWorld(), (chunk.getX() << 4) + 8.0, frame.getMinY(), (chunk.getZ() << 4) + 8.0);
+            Entity marker = chunk.getWorld().spawnEntity(markerLoc, EntityType.MARKER);
+            marker.remove();
+        }
+
+        // 3. poi/*.mca — обновляем POI-секцию чанка через тихий пересчёт блока портала без физики
+        chunk.getTileEntities(false);
+        Block portalBlock = chunk.getWorld().getBlockAt(frame.getMinX(), frame.getMinY(), frame.getMinZ());
+        if (portalBlock.getType() == Material.NETHER_PORTAL) {
+            portalBlock.setBlockData(portalBlock.getBlockData(), false);
+        }
     }
 
     private boolean restoreChestIfNeeded(ChestData chestData) {
