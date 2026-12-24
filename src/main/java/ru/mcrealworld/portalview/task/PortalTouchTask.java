@@ -209,14 +209,14 @@ public class PortalTouchTask {
             Entity first = entities[0];
             first.setPersistent(first.isPersistent());
         } else {
-            Location markerLoc = new Location(chunk.getWorld(), (chunk.getX() << 4) + 8.0, frame.getMinY(), (chunk.getZ() << 4) + 8.0);
+            Location markerLoc = new Location(chunk.getWorld(), (chunk.getX() << 4) + 8.0, frame.minY(), (chunk.getZ() << 4) + 8.0);
             Entity marker = chunk.getWorld().spawnEntity(markerLoc, EntityType.MARKER);
             marker.remove();
         }
 
         // 3. poi/*.mca — обновляем POI-секцию чанка через тихий пересчёт блока портала без физики
         chunk.getTileEntities(false);
-        Block portalBlock = chunk.getWorld().getBlockAt(frame.getMinX(), frame.getMinY(), frame.getMinZ());
+        Block portalBlock = chunk.getWorld().getBlockAt(frame.minX(), frame.minY(), frame.minZ());
         if (portalBlock.getType() == Material.NETHER_PORTAL) {
             portalBlock.setBlockData(portalBlock.getBlockData(), false);
         }
