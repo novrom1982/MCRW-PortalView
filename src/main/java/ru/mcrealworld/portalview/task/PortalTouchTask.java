@@ -203,18 +203,7 @@ public class PortalTouchTask {
         // 1. region/*.mca — всегда инкрементируем, чтобы dirty-флаг ставился при каждом проходе
         chunk.setInhabitedTime(Math.max(chunk.getInhabitedTime(), 200L) + 1L);
 
-        // 2. entities/*.mca — принудительно загружаем секцию сущностей и помечаем её dirty
-        Entity[] entities = chunk.getEntities();
-        if (entities.length > 0) {
-            Entity first = entities[0];
-            first.setPersistent(first.isPersistent());
-        } else {
-            Location markerLoc = new Location(chunk.getWorld(), (chunk.getX() << 4) + 8.0, frame.minY(), (chunk.getZ() << 4) + 8.0);
-            Entity marker = chunk.getWorld().spawnEntity(markerLoc, EntityType.MARKER);
-            marker.remove();
-        }
-
-        // 3. poi/*.mca — обновляем POI-секцию чанка через тихий пересчёт блока портала без физики
+        // 2. poi/*.mca — обновляем POI-секцию чанка через тихий пересчёт блока портала без физики
         chunk.getTileEntities(false);
         Block portalBlock = chunk.getWorld().getBlockAt(frame.minX(), frame.minY(), frame.minZ());
         if (portalBlock.getType() == Material.NETHER_PORTAL) {
